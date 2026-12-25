@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Vương Quốc - Game Chiến Thuật</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1a1d33">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Vương Quốc">
+<meta name="description" content="Game xây làng và tấn công">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+    background:#0f1020;color:#fff;display:flex;justify-content:center;min-height:100vh;
+    user-select:none;-webkit-tap-highlight-color:transparent;overflow-x:hidden}
+  .app{width:min(560px,100vw);display:flex;flex-direction:column;position:relative}
+  header{display:flex;gap:6px;padding:8px;background:#0b0c18;border-bottom:2px solid #232640}
+  .res{flex:1;background:#1a1d33;border-radius:9px;padding:7px 8px;display:flex;
+    align-items:center;justify-content:center;gap:5px;font-weight:700;font-size:13px;
+    border:1px solid #2c3050}
+  .res span:last-child{color:#ffd75e}
+  .stage{position:relative;background:#0b0c18;display:flex;justify-content:center}
+  canvas{display:block;width:100%;max-width:512px;height:auto;touch-action:none;cursor:pointer}
+  #battleHud{position:absolute;inset:0;pointer-events:none;padding:8px}
+  .battle-top{display:flex;gap:6px;align-items:center;justify-content:space-between;
+    background:rgba(10,10,20,.75);border-radius:10px;padding:6px 10px;font-weight:700;
+    font-size:13px;pointer-events:auto;border:1px solid rgba(255,255,255,.12)}
+  .battle-top span{color:#ffd75e}
+  #btnEnd{background:#c0392b;border:none;color:#fff;border-radius:7px;padding:5px 12px;
+    font-weight:700;font-size:12px;cursor:pointer}
+  #btnEnd:active{transform:scale(.95)}
+  .toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);
+    background:rgba(0,0,0,.85);border:1px solid #ffd75e;color:#ffd75e;padding:8px 18px;
+    border-radius:20px;font-weight:700;font-size:13px;pointer-events:none;opacity:0;
+    transition:opacity .25s;white-space:nowrap;z-index:30}
+  .toast.show{opacity:1}
+  .info-card{position:absolute;left:8px;right:8px;bottom:8px;
+    background:rgba(16,18,34,.96);border:2px solid #3a3f66;border-radius:14px;
+    padding:12px;z-index:20;box-shadow:0 8px 30px rgba(0,0,0,.6)}
+  .ic-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .ic-icon{font-size:26px}
+  .ic-title{font-weight:800;font-size:15px}
+  .ic-lvl{font-size:11px;color:#8fa3d8;font-weight:600}
+  .ic-desc{font-size:12px;color:#a8b0d0;line-height:1.45;margin-bottom:10px}
+  .ic-actions{display:flex;gap:8px}
+  .ic-actions button{flex:1;padding:9px;border-radius:9px;border:none;font-weight:700;
+    font-size:13px;cursor:pointer}
+  #btnUpgrade{background:#2ecc71;color:#04240f}
+  #btnSell{background:#c0392b;color:#fff}
+  .ic-actions button:disabled{opacity:.35;cursor:not-allowed}
+  .ic-actions button:active:not(:disabled){transform:scale(.96)}
+  .tabs{display:flex;gap:6px;padding:8px 8px 0 8px}
+  .tab{flex:1;padding:9px 4px;border-radius:10px 10px 0 0;border:none;background:#181b2e;
+    color:#7d87b0;font-weight:700;font-size:12.5px;cursor:pointer;
+    border-bottom:3px solid transparent}
+  .tab.active{background:#232746;color:#ffd75e;border-bottom-color:#ffd75e}
+  .tabpane{background:#232746;padding:10px;border-radius:0 0 12px 12px;
+    margin:0 8px 10px 8px;min-height:96px}
+  .hidden{display:none!important}
+  .shopgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:7px}
+  .shopbtn{background:#2f3460;border:2px solid #3d4374;border-radius:11px;padding:8px 4px;
+    color:#fff;cursor:pointer;text-align:center;transition:.12s;font-family:inherit}
+  .shopbtn:hover{background:#3a4079;border-color:#5a63a8;transform:translateY(-2px)}
+  .shopbtn:active{transform:scale(.95)}
+  .sb-icon{font-size:22px;line-height:1.2}
+  .sb-name{font-size:11px;font-weight:700;margin:3px 0}
+  .sb-cost{font-size:10.5px;color:#ffd75e;font-weight:700}
+  .armyrow{display:flex;align-items:center;gap:10px;background:#2f3460;border-radius:10px;
+    padding:8px 10px;margin-bottom:7px;border:1px solid #3d4374}
+  .ar-icon{font-size:22px}
+  .ar-info{flex:1}
+  .ar-name{font-weight:700;font-size:13px}
+  .ar-sub{font-size:11px;color:#9aa3c8}
+  .ar-btn{background:#2ecc71;border:none;color:#04240f;font-weight:800;border-radius:8px;
+    padding:7px 13px;cursor:pointer;font-size:12px}
+  .ar-btn:active{transform:scale(.94)}
+  .ar-btn:disabled{background:#445;color:#889;cursor:not-allowed}
+  .attackbox{text-align:center;padding:6px 0}
+  .attackbox h3{font-size:15px;margin-bottom:5px}
+  .attackbox p{font-size:12px;color:#9aa3c8;margin-bottom:12px;line-height:1.5}
+  .bigbtn{background:linear-gradient(180deg,#ff8c3a,#e05a1c);border:none;color:#fff;
+    font-weight:800;font-size:15px;padding:13px 34px;border-radius:12px;cursor:pointer;
+    box-shadow:0 5px 0 #9c3a0d;font-family:inherit}
+  .bigbtn:active{transform:translateY(4px);box-shadow:0 1px 0 #9c3a0d}
+  #battlePanel{background:#0b0c18;padding:8px;border-top:2px solid #232640}
+  .troopbar{display:flex;gap:7px;justify-content:center;flex-wrap:wrap}
+  .tbtn{background:#2f3460;border:2px solid #3d4374;border-radius:11px;padding:7px 12px;
+    color:#fff;cursor:pointer;text-align:center;min-width:74px;font-family:inherit;
+    position:relative}
+  .tbtn.active{border-color:#ffd75e;background:#4a4a1e;box-shadow:0 0 12px rgba(255,215,94,.45)}
+  .tbtn:disabled{opacity:.3;cursor:not-allowed}
+  .tb-icon{font-size:20px}
+  .tb-name{font-size:10.5px;font-weight:700}
+  .tb-count{position:absolute;top:-6px;right:-6px;background:#ffd75e;color:#3a2a00;
+    border-radius:50%;width:22px;height:22px;display:flex;align-items:center;
+    justify-content:center;font-size:11px;font-weight:800;border:2px solid #0b0c18}
+  .overlay{position:fixed;inset:0;background:rgba(4,5,14,.88);z-index:100;
+    display:flex;align-items:center;justify-content:center;padding:20px}
+  .result-card{background:linear-gradient(180deg,#262b52,#181b30);border:3px solid #ffd75e;
+    border-radius:20px;padding:26px 30px;text-align:center;max-width:340px;width:100%;
+    box-shadow:0 20px 60px rgba(0,0,0,.8)}
+  .result-card h2{font-size:24px;margin-bottom:6px;color:#ffd75e}
+  .result-stars{font-size:34px;letter-spacing:6px;margin:10px 0}
+  .result-loot{font-size:14px;color:#a8b0d0;line-height:1.9;margin-bottom:18px}
+  .result-loot b{color:#ffd75e}
+  .result-card button{background:#2ecc71;border:none;color:#04240f;font-weight:800;
+    font-size:15px;padding:12px 40px;border-radius:11px;cursor:pointer;font-family:inherit;
+    box-shadow:0 4px 0 #1a7d45}
+  .result-card button:active{transform:translateY(3px);box-shadow:0 1px 0 #1a7d45}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="res"><span>💰</span><span id="uiGold">0</span></div>
+    <div class="res"><span>🧪</span><span id="uiElixir">0</span></div>
+    <div class="res"><span>🏰</span><span id="uiTH">Lv 1</span></div>
+  </header>
+  <div class="stage">
+    <canvas id="cv" width="512" height="512"></canvas>
+    <div id="battleHud" class="hidden">
+      <div class="battle-top">
+        <span id="uiTimer">⏱ 90</span>
+        <span id="uiLoot">💰 0 · 🧪 0</span>
+        <button id="btnEnd">Kết thúc</button>
+      </div>
+    </div>
+    <div id="infoCard" class="info-card hidden">
+      <div class="ic-head">
+        <div class="ic-icon" id="icIcon">🏰</div>
+        <div>
+          <div class="ic-title" id="icTitle">Thành Trì</div>
+          <div class="ic-lvl" id="icLvl">Cấp 1</div>
+        </div>
+      </div>
+      <div class="ic-desc" id="icDesc"></div>
+      <div class="ic-actions">
+        <button id="btnUpgrade">Nâng cấp</button>
+        <button id="btnSell">Bán</button>
+      </div>
+    </div>
+    <div id="toast" class="toast"></div>
+  </div>
+  <div id="villagePanel">
+    <div class="tabs">
+      <button class="tab active" data-tab="build">🏗️ Xây Dựng</button>
+      <button class="tab" data-tab="train">⚔️ Luyện Lính</button>
+      <button class="tab" data-tab="attack">🎯 Tấn Công</button>
+    </div>
+    <div id="tabBuild" class="tabpane"></div>
+    <div id="tabTrain" class="tabpane hidden"></div>
+    <div id="tabAttack" class="tabpane hidden"></div>
+  </div>
+  <div id="battlePanel" class="hidden">
+    <div class="troopbar" id="troopBar"></div>
+  </div></
+div>
+<div id="resultOverlay" class="overlay hidden">
+  <div class="result-card">
+    <h2 id="resTitle">Chiến Thắng!</h2>
+    <div class="result-stars" id="resStars">⭐</div>
+    <div class="result-loot" id="resLoot"></div>
+    <button id="resClose">Về Làng</button>
+  </div></
+div>
+<script>
+const TILE = 32, GRID = 16, W = TILE*GRID, H = TILE*GRID;
+const CAP = 5000, BATTLE_TIME = 90;
+const SAVE_KEY = 'vq_save_v1';
+
+const BUILDINGS = {
+  townhall:{name:'Thành Trì',size:2,hp:2500,cost:{},icon:'♜',color:'#c9a227',cat:'core',
+    desc:'Trung tâm vương quốc. Nâng cấp để mở khóa đối thủ mạnh hơn.'},
+  goldmine:{name:'Xưởng Vàng',size:1,hp:450,cost:{elixir:150},icon:'◈',color:'#d9a441',
+    cat:'res',prod:{gold:4},desc:'Khai thác vàng tự động. +4 vàng/giây.'},
+  elixirpump:{name:'Giếng Tiên',size:1,hp:450,cost:{gold:150},icon:'◉',color:'#a04be0',
+    cat:'res',prod:{elixir:4},desc:'Bơm tiên dược tự động. +4 tiên dược/giây.'},
+  cannon:{name:'Nỏ Xa',size:1,hp:450,cost:{gold:250},icon:'✦',color:'#6b7280',
+    cat:'def',dmg:28,rate:0.9,range:4.5,desc:'Bắn đạn vào lính địch trong tầm.'},
+  archertower:{name:'Tháp Canh',size:1,hp:400,cost:{gold:350},icon:'♖',color:'#8b5a2b',
+    cat:'def',dmg:15,rate:1.6,range:6.5,desc:'Tầm bắn rất xa, bắn nhanh.'},
+  wall:{name:'Lũy Đá',size:1,hp:400,cost:{gold:60},icon:'▩',color:'#9ca3af',cat:'wall',
+    desc:'Chắn đường lính địch.'},
+  barracks:{name:'Trại Binh',size:2,hp:700,cost:{elixir:300},icon:'⚔',color:'#7a4a2b',
+    cat:'army',desc:'Cần có ít nhất một trại binh để luyện lính.'},
+  armycamp:{name:'Lán Nghỉ',size:2,hp:600,cost:{elixir:250},icon:'⌂',color:'#4a7a3b',
+    cat:'army',desc:'Tăng sức chứa quân thêm 10.'},
+};
+const TROOPS = {
+  barbarian:{name:'Chiến Binh',icon:'⚔',cost:25,house:1,hp:130,dps:24,speed:2.4,range:0.8,
+    color:'#e8b23a',desc:'Mạnh, rẻ, lao vào cận chiến'},
+  archer:{name:'Xạ Thủ',icon:'➶',cost:40,house:1,hp:75,dps:20,speed:2.8,range:2.8,
+    color:'#e35d8f',desc:'Bắn xa, máu thấp'},
+  giant:{name:'Khổng Lồ',icon:'♛',cost:150,house:5,hp:800,dps:36,speed:1.3,range:0.9,
+    color:'#8fbf5a',desc:'Máu cực trâu, ưu tiên phá phòng thủ'},
+};
+const TROOP_KEYS = Object.keys(TROOPS);
+
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const rnd = (a,b) => a + Math.random()*(b-a);
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=(Math.random()*(i+1))|0;
+  [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function roundRect(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y);
+  c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r);
+  c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); }
+function shade(hex,amt){ let c=hex.replace('#','');
+  if(c.length===3) c=c.split('').map(x=>x+x).join('');
+  const r=clamp(parseInt(c.substr(0,2),16)+amt,0,255);
+  const g=clamp(parseInt(c.substr(2,2),16)+amt,0,255);
+  const b=clamp(parseInt(c.substr(4,2),16)+amt,0,255);
+  return `rgb(${r},${g},${b})`; }
+
+let state, canvas, ctx, lastTime = 0, toastTimer = null, lastSaveTime = 0;
+
+function makeBuilding(type,x,y,level=1){
+  const def = BUILDINGS[type];
+  const hp = Math.round(def.hp * Math.pow(1.3, level-1));
+  return { type, x, y, level, hp, maxHp:hp, cd:0 };
+}
+
+function saveGame(){
+  try{
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      gold: state.gold, elixir: state.elixir, thLevel: state.thLevel,
+      buildings: state.buildings, army: state.army,
+    }));
+  }catch(e){}
+}
+function loadGame(){
+  try{
+    const raw = localStorage.getItem(SAVE_KEY);
+    if(!raw) return false;
+    const data = JSON.parse(raw);
+    if(!data || typeof data.gold !== 'number' || !Array.isArray(data.buildings)) return false;
+    state.gold = data.gold;
+    state.elixir = data.elixir;
+    state.thLevel = data.thLevel || 1;
+    state.buildings = data.buildings.filter(b => BUILDINGS[b.type]).map(b => ({
+      type:b.type, x:b.x, y:b.y, level:b.level||1,
+      hp: b.maxHp || BUILDINGS[b.type].hp,
+      maxHp: b.maxHp || BUILDINGS[b.type].hp,
+      cd: 0,
+    }));
+    state.army = data.army || { barbarian:8, archer:6, giant:0 };
+    return true;
+  }catch(e){ return false; }
+}
+
+function newGame(){
+  state = {
+    gold:1500, elixir:1500, thLevel:1,
+    buildings:[
+      makeBuilding('townhall',7,7), makeBuilding('goldmine',5,7),
+      makeBuilding('elixirpump',10,7), makeBuilding('cannon',7,5),
+      makeBuilding('archertower',8,5), makeBuilding('barracks',5,9),
+      makeBuilding('armycamp',9,9),
+    ],
+    army:{ barbarian:8, archer:6, giant:0 },
+    mode:'village', placing:null, selected:null, hover:null, battle:null,
+  };
+  if(loadGame()){
+    state.placing = null; state.selected = null; state.hover = null; state.battle = null;
+  }
+}
+
+function armyCount(){ return TROOP_KEYS.reduce((s,k)=>s+state.army[k],0); }
+function armyHousing(){ return TROOP_KEYS.reduce((s,k)=>s+state.army[k]*TROOPS[k].house,0); }
+function capacity(){ const camps = state.buildings.filter(b=>b.type==='armycamp').length;
+  return 20 + camps*10 + (state.thLevel-1)*5; }
+function hasBarracks(){ return state.buildings.some(b=>b.type==='barracks'); }
+function canAfford(cost){
+  if(cost.gold && state.gold < cost.gold) return false;
+  if(cost.elixir && state.elixir < cost.elixir) return false;
+  return true;
+}
+function pay(cost){ if(cost.gold) state.gold -= cost.gold;
+  if(cost.elixir) state.elixir -= cost.elixir; }
+function costText(cost){
+  let s = '';
+  if(cost.gold) s += '💰'+cost.gold+' ';
+  if(cost.elixir) s += '🧪'+cost.elixir;
+  return s.trim() || 'Miễn phí';
+}
+
+function drawGround(){
+  for(let y=0;y<GRID;y++) for(let x=0;x<GRID;x++){
+    ctx.fillStyle = ((x+y)&1) ? '#3f8b3a' : '#489a41';
+    ctx.fillRect(x*TILE, y*TILE, TILE, TILE);
+  }
+  const g = ctx.createRadialGradient(W/2,H/2,W*0.25,W/2,H/2,W*0.72);
+  g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,0.35)');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+}
+
+function drawBuilding(b, showHp){
+  const def = BUILDINGS[b.type];
+  const s = def.size * TILE;
+  const px = b.x * TILE;
+  const py = b.y * TILE;
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  roundRect(ctx, px+4, py+5, s-8, s-8, 9); ctx.fill();
+  const grd = ctx.createLinearGradient(px, py, px, py+s);
+  grd.addColorStop(0, shade(def.color, 32));
+  grd.addColorStop(1, shade(def.color, -22));
+  ctx.fillStyle = grd;
+  roundRect(ctx, px+2, py+2, s-4, s-4, 9); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.font = `${Math.round(s*0.46)}px serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(def.icon, px+s/2, py+s/2+2);
+  if(b.level > 1){
+    ctx.beginPath(); ctx.arc(px+s-11, py+11, 9, 0, Math.PI*2);
+    ctx.fillStyle = '#1a1d33'; ctx.fill();
+    ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(b.level, px+s-11, py+11.5);
+  }
+  if(showHp && b.hp < b.maxHp){
+    const bw = s-10, bh = 5, bx = px+5, by = py-8;
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    roundRect(ctx, bx, by, bw, bh, 3); ctx.fill();
+    const p = clamp(b.hp/b.maxHp,0,1);
+    ctx.fillStyle = p>0.5 ? '#4ade80' : p>0.25 ? '#fbbf24' : '#ef4444';
+    roundRect(ctx, bx, by, bw*p, bh, 3); ctx.fill();
+  }
+}
+
+function renderVillage(){
+  drawGround();
+  for(const b of state.buildings) drawBuilding(b, false);
+  if(state.placing && state.hover){
+    const def = BUILDINGS[state.placing];
+    const s = def.size;
+    const tx = state.hover.tx, ty = state.hover.ty;
+    const ok = canPlaceAt(state.placing, tx, ty) && canAfford(def.cost);
+    const px = tx*TILE, py = ty*TILE;
+    ctx.globalAlpha = 0.62;
+    ctx.fillStyle = ok ? '#4ade80' : '#ef4444';
+    roundRect(ctx, px, py, s*TILE, s*TILE, 9); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = ok ? '#22c55e' : '#dc2626';
+    ctx.lineWidth = 3; ctx.stroke();
+    ctx.font = `${Math.round(s*TILE*0.46)}px serif`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.globalAlpha = 0.85;
+    ctx.fillText(def.icon, px+s*TILE/2, py+s*TILE/2+2);
+    ctx.globalAlpha = 1;
+  }
+  if(state.selected){
+    const b = state.selected;
+    const s = BUILDINGS[b.type].size*TILE;
+    ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 3;
+    ctx.setLineDash([6,4]);
+    roundRect(ctx, b.x*TILE+1, b.y*TILE+1, s-2, s-2, 9); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function renderBattle(){
+  const B = state.battle;
+  drawGround();
+  for(const b of B.buildings){
+    if(b.hp <= 0){
+      const s = BUILDINGS[b.type].size*TILE;
+      ctx.fillStyle = 'rgba(20,20,20,0.5)';
+      roundRect(ctx, b.x*TILE+6, b.y*TILE+6, s-12, s-12, 8); ctx.fill();
+      ctx.font = `${Math.round(s*0.35)}px serif`;
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.globalAlpha = 0.4;
+      ctx.fillText('💥', b.x*TILE+s/2, b.y*TILE+s/2);
+      ctx.globalAlpha = 1;
+      continue;
+    }
+    drawBuilding(b, true);
+  }
+  for(const b of B.buildings){
+    if(b.hp <= 0) continue;
+    const def = BUILDINGS[b.type];
+    if(!def.dmg) continue;
+    const cx = (b.x + def.size/2)*TILE, cy = (b.y + def.size/2)*TILE;
+    ctx.beginPath(); ctx.arc(cx, cy, def.range*TILE, 0, Math.PI*2);
+    ctx.strokeStyle = 'rgba(255,80,80,0.10)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  for(const p of B.projectiles){
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.kind==='cannon'?5:3, 0, Math.PI*2);
+    ctx.fillStyle = p.kind==='cannon'?'#ff9f43':'#ffe066'; ctx.fill();
+    ctx.strokeStyle = '#c2410c'; ctx.lineWidth = 1; ctx.stroke();
+  }
+  for(const t of B.troops){
+    const def = TROOPS[t.type];
+    const r = t.type==='giant'?11 : t.type==='barbarian'?8 : 7;
+    ctx.beginPath(); ctx.arc(t.x, t.y+2, r, 0, Math.PI*2);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(t.x, t.y, r, 0, Math.PI*2);
+    ctx.fillStyle = def.color; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.font = `${Math.round(r*1.35)}px serif`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(def.icon, t.x, t.y+1);
+    if(t.hp < t.maxHp){
+      const bw = r*2.2, bh = 3, bx = t.x-bw/2, by = t.y-r-7;
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(bx,by,bw,bh);
+      ctx.fillStyle = t.hp/t.maxHp>0.5?'#4ade80':'#ef4444';
+      ctx.fillRect(bx,by,bw*clamp(t.hp/t.maxHp,0,1),bh);
+    }
+  }
+  if(B.deployType && state.army[B.deployType]>0 && state.hover){
+    const mx = state.hover.px, my = state.hover.py;
+    const tx = Math.floor(mx/TILE), ty = Math.floor(my/TILE);
+    if(!buildingAtPx(B.buildings, mx, my) && tx>=0 && ty>=0 && tx<GRID && ty<GRID){
+      ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 2;
+      ctx.setLineDash([5,4]);
+      roundRect(ctx, tx*TILE+2, ty*TILE+2, TILE-4, TILE-4, 6); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '18px serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.globalAlpha = 0.7;
+      ctx.fillText(TROOPS[B.deployType].icon, tx*TILE+TILE/2, ty*TILE+TILE/2);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function render(){
+  ctx.clearRect(0,0,W,H);
+  if(state.mode === 'village') renderVillage(); else renderBattle();
+}
+
+function loop(now){
+  const dt = Math.min(0.05, (now - lastTime)/1000);
+  lastTime = now;
+  if(state.mode === 'village') updateVillage(dt);
+  else if(state.mode === 'battle') updateBattle(dt);
+  if(now - lastSaveTime > 10000){ lastSaveTime = now; saveGame(); }
+  render();
+  requestAnimationFrame(loop);
+}
+
+f
