@@ -440,4 +440,490 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 
-f
+function updateVillage(dt){
+  for(const b of state.buildings){
+    const def = BUILDINGS[b.type];
+    if(!def.prod) continue;
+    for(const k in def.prod) state[k] = Math.min(CAP, state[k]+def.prod[k]*b.level*dt);
+  }
+  updateHeader();
+}
+function updateHeader(){
+  document.getElementById('uiGold').textContent = Math.floor(state.gold);
+  document.getElementById('uiElixir').textContent = Math.floor(state.elixir);
+  document.getElementById('uiTH').textContent = 'Lv ' + state.thLevel;
+}
+
+function canPlaceAt(type, x, y){
+  const s = BUILDINGS[type].size;
+  if(x<0||y<0||x+s>GRID||y+s>GRID) return false;
+  for(const b of state.buildings){
+    const bs = BUILDINGS[b.type].size;
+    if(x < b.x+bs && x+s > b.x && y < b.y+bs && y+s > b.y) return false;
+  }
+  return true;
+}
+function startPlacing(type){
+  const def = BUILDINGS[type];
+  if(!canAfford(def.cost)){ toast('Không đủ tài nguyên!'); return; }
+  state.placing = type; state.selected = null;
+  hideInfoCard();
+  toast('Chọn vị trí đặt ' + def.name);
+}
+function doPlace(tx, ty){
+  const type = state.placing;
+  const def = BUILDINGS[type];
+  if(!canPlaceAt(type, tx, ty)){ toast('Không thể xây ở đây!'); return; }
+  if(!canAfford(def.cost)){ toast('Không đủ tài nguyên!'); return; }
+  pay(def.cost);
+  state.buildings.push(makeBuilding(type, tx, ty, 1));
+  state.placing = null;
+  toast('Đã xây ' + def.name + '!');
+  updateHeader(); saveGame();
+}
+
+function buildingAtGrid(bs, tx, ty){
+  for(const b of bs){
+    const s = BUILDINGS[b.type].size;
+    if(tx>=b.x && tx<b.x+s && ty>=b.y && ty<b.y+s) return b;
+  }
+  return null;
+}
+function upgradeCost(b){
+  const def = BUILDINGS[b.type];
+  if(b.type === 'townhall') return { gold:800*b.level, elixir:800*b.level };
+  if(b.level >= 6) return null;
+  const base = (def.cost.gold||0) + (def.cost.elixir||0);
+  const c = Math.round(base * 1.9 * b.level);
+  return def.cost.gold ? { gold:c } : { elixir:c };
+}
+function showInfoCard(b){
+  state.selected = b;
+  const def = BUILDINGS[b.type];
+  document.getElementById('infoCard').classList.remove('hidden');
+  document.getElementById('icIcon').textContent = def.icon;
+  document.getElementById('icTitle').textContent = def.name;
+  document.getElementById('icLvl').textContent = 'Cấp ' + b.level;
+  let desc = def.desc || '';
+  if(def.prod) desc += `  (${def.prod.gold||def.prod.elixir}/giây × ${b.level})`;
+  if(def.dmg) desc += `  (Sát thương ${Math.round(def.dmg*Math.pow(1.2,b.level-1))}, tầm ${def.range} ô)`;
+  document.getElementById('icDesc').textContent = desc;
+  const uc = upgradeCost(b);
+  const upBtn = document.getElementById('btnUpgrade');
+  if(!uc){ upBtn.disabled = true; upBtn.textContent = 'Cấp tối đa'; }
+  else { upBtn.disabled = !canAfford(uc); upBtn.textContent = '⬆ Nâng cấp · ' + costText(uc); }
+  const sellBtn = document.getElementById('btnSell');
+  sellBtn.disabled = (b.type === 'townhall');
+  sellBtn.textContent = b.type==='townhall' ? 'Không thể bán' : '💰 Bán';
+}
+function hideInfoCard(){ state.selected = null;
+  document.getElementById('infoCard').classList.add('hidden'); }
+function doUpgrade(){
+  const b = state.selected; if(!b) return;
+  const uc = upgradeCost(b);
+  if(!uc){ toast('Đã đạt cấp tối đa!'); return; }
+  if(!canAfford(uc)){ toast('Không đủ tài nguyên!'); return; }
+  pay(uc); b.level++;
+  const def = BUILDINGS[b.type];
+  b.maxHp = Math.round(def.hp * Math.pow(1.3, b.level-1));
+  b.hp = b.maxHp;
+  if(b.type === 'townhall') state.thLevel = b.level;
+  toast(def.name + ' lên cấp ' + b.level + '!');
+  showInfoCard(b); updateHeader(); renderTrainTab(); saveGame();
+}
+function doSell(){
+  const b = state.selected;
+  if(!b || b.type === 'townhall') return;
+  const def = BUILDINGS[b.type];
+  const refund = Math.round(((def.cost.gold||0)+(def.cost.elixir||0))*0.5*b.level);
+  if(def.cost.gold) state.gold = Math.min(CAP, state.gold + refund);
+  else state.elixir = Math.min(CAP, state.elixir + refund);
+  state.buildings = state.buildings.filter(x => x !== b);
+  hideInfoCard(); toast('Đã bán, nhận lại ' + refund);
+  updateHeader(); saveGame();
+}
+
+function trainTroop(key){
+  if(!hasBarracks()){ toast('Cần xây Trại Binh trước!'); return; }
+  const def = TROOPS[key];
+  if(state.elixir < def.cost){ toast('Không đủ tiên dược!'); return; }
+  if(armyHousing() + def.house > capacity()){ toast('Lán Nghỉ đã đầy!'); return; }
+  state.elixir -= def.cost;
+  state.army[key]++;
+  renderTrainTab(); updateHeader(); saveGame();
+}
+function renderTrainTab(){
+  const el = document.getElementById('tabTrain');
+  if(!el) return;
+  el.innerHTML = '';
+  const info = document.createElement('div');
+  info.style.cssText = 'font-size:12px;color:#9aa3c8;margin-bottom:9px;text-align:center;font-weight:600';
+  info.textContent = `🏕️ Sức chứa quân: ${armyHousing()} / ${capacity()}`;
+  el.appendChild(info);
+  for(const key of TROOP_KEYS){
+    const def = TROOPS[key];
+    const row = document.createElement('div');
+    row.className = 'armyrow';
+    row.innerHTML = `<div class="ar-icon">${def.icon}</div>
+      <div class="ar-info">
+        <div class="ar-name">${def.name} <span style="color:#ffd75e">×${state.army[key]}</span></div>
+        <div class="ar-sub">🧪${def.cost} · ⚔️${def.dps} DPS · ❤️${def.hp} · 📦${def.house} chỗ</div>
+      </div>`;
+    const btn = document.createElement('button');
+    btn.className = 'ar-btn'; btn.textContent = '+ Luyện';
+    btn.disabled = state.elixir < def.cost || armyHousing()+def.house > capacity();
+    btn.onclick = () => trainTroop(key);
+    row.appendChild(btn);
+    el.appendChild(row);
+  }
+}
+
+function canPlaceIn(bs, type, x, y){
+  const s = BUILDINGS[type].size;
+  if(x<1||y<1||x+s>GRID-1||y+s>GRID-1) return false;
+  for(const b of bs){
+    const bs2 = BUILDINGS[b.type].size;
+    if(x < b.x+bs2 && x+s > b.x && y < b.y+bs2 && y+s > b.y) return false;
+  }
+  return true;
+}
+function genEnemyBase(lv){
+  const bs = [];
+  const thHp = Math.round(BUILDINGS.townhall.hp * Math.pow(1.3, lv-1));
+  bs.push({ type:'townhall', x:7, y:7, level:lv, hp:thHp, maxHp:thHp, cd:0 });
+  const pool = [];
+  const nDef = 1 + lv;
+  for(let i=0;i<nDef;i++) pool.push(i%2 ? 'archertower' : 'cannon');
+  const nRes = 2 + lv;
+  for(let i=0;i<nRes;i++) pool.push(i%2 ? 'elixirpump' : 'goldmine');
+  for(let i=0;i<Math.max(1,Math.floor(lv/2));i++) pool.push('armycamp');
+  const nWall = Math.min(10, lv*3);
+  for(let i=0;i<nWall;i++) pool.push('wall');
+  const slots = [];
+  for(let y=2;y<14;y++) for(let x=2;x<14;x++) slots.push([x,y]);
+  for(const type of pool){
+    shuffle(slots);
+    for(const [x,y] of slots){
+      if(canPlaceIn(bs, type, x, y)){
+        const def = BUILDINGS[type];
+        const hp = Math.round(def.hp * Math.pow(1.3, lv-1));
+        bs.push({ type, x, y, level:lv, hp, maxHp:hp, cd:0 });
+        break;
+      }
+    }
+  }
+  for(const b of bs){
+    b.lootG = Math.round(rnd(40,90) * lv);
+    b.lootE = Math.round(rnd(40,90) * lv);
+  }
+  return bs;
+}
+
+function startBattle(){
+  if(armyCount() === 0){ toast('Chưa có lính! Hãy luyện lính trước.'); return; }
+  const lv = Math.max(1, state.thLevel);
+  const bs = genEnemyBase(lv);
+  state.battle = { buildings:bs, troops:[], projectiles:[], time:BATTLE_TIME,
+    lootGold:0, lootElixir:0, over:false, deployType:null };
+  for(const k of TROOP_KEYS){
+    if(state.army[k] > 0){ state.battle.deployType = k; break; }
+  }
+  state.mode = 'battle'; state.placing = null;
+  hideInfoCard(); syncModeUI(); renderTroopBar();
+  toast('Triển khai lính bằng cách chạm vào bản đồ!');
+}
+
+function endBattle(){
+  const B = state.battle;
+  if(!B || B.over) return;
+  B.over = true;
+  const total = B.buildings.length;
+  const dead = B.buildings.filter(b => b.hp <= 0).length;
+  const pct = dead / total;
+  const thDead = B.buildings.some(b => b.type==='townhall' && b.hp <= 0);
+  let stars = 0;
+  if(pct >= 0.5) stars++;
+  if(thDead) stars++;
+  if(pct >= 1) stars++;
+  state.gold = Math.min(CAP, state.gold + B.lootGold);
+  state.elixir = Math.min(CAP, state.elixir + B.lootElixir);
+  document.getElementById('resTitle').textContent =
+    stars === 3 ? '💥 HOÀN TOÀN PHÁ HỦY!' :
+    stars >= 1 ? '🎉 CHIẾN THẮNG!' : '😢 THẤT BẠI';
+  document.getElementById('resStars').textContent = '⭐'.repeat(stars) + '☆'.repeat(3-stars);
+  document.getElementById('resLoot').innerHTML =
+    `Phá hủy: <b>${dead}/${total}</b> công trình<br>Cướp được: 💰 <b>${B.lootGold}</b> · 🧪 <b>${B.lootElixir}</b>`;
+  document.getElementById('resultOverlay').classList.remove('hidden');
+  updateHeader(); saveGame();
+}
+function closeResult(){
+  document.getElementById('resultOverlay').classList.add('hidden');
+  state.battle = null; state.mode = 'village';
+  syncModeUI(); renderTrainTab();
+}
+
+function distToBBox(px, py, b){
+  const s = BUILDINGS[b.type].size*TILE;
+  const bx = b.x*TILE, by = b.y*TILE;
+  const cx = clamp(px, bx, bx+s), cy = clamp(py, by, by+s);
+  return Math.hypot(px-cx, py-cy);
+}
+function buildingAtPx(bs, px, py){
+  const tx = Math.floor(px/TILE), ty = Math.floor(py/TILE);
+  for(const b of bs){
+    if(b.hp <= 0) continue;
+    const s = BUILDINGS[b.type].size;
+    if(tx>=b.x && tx<b.x+s && ty>=b.y && ty<b.y+s) return b;
+  }
+  return null;
+}
+function findTarget(t, B){
+  let best = null, bestD = Infinity;
+  for(const b of B.buildings){
+    if(b.hp <= 0) continue;
+    const def = BUILDINGS[b.type];
+    let d = distToBBox(t.x, t.y, b);
+    if(t.type === 'giant' && def.cat === 'def') d *= 0.45;
+    if(d < bestD){ bestD = d; best = b; }
+  }
+  return best;
+}
+function damageBuilding(b, dmg){
+  if(b.hp <= 0) return;
+  b.hp -= dmg;
+  if(b.hp <= 0){
+    b.hp = 0;
+    state.battle.lootGold += b.lootG || 0;
+    state.battle.lootElixir += b.lootE || 0;
+  }
+}
+function damageTroop(t, dmg){ t.hp -= dmg; }
+
+function updateBattle(dt){
+  const B = state.battle;
+  if(!B || B.over) return;
+  B.time -= dt;
+  if(B.time <= 0){ B.time = 0; endBattle(); return; }
+  for(const t of B.troops){
+    if(t.hp <= 0) continue;
+    if(!t.target || t.target.hp <= 0) t.target = findTarget(t, B);
+    if(!t.target) continue;
+    const d = distToBBox(t.x, t.y, t.target);
+    const rangePx = t.range * TILE;
+    if(d <= rangePx){
+      t.atkCd -= dt;
+      if(t.atkCd <= 0){ t.atkCd = 1; damageBuilding(t.target, t.dps); }
+    } else {
+      const s = BUILDINGS[t.target.type].size*TILE;
+      const bx = t.target.x*TILE, by = t.target.y*TILE;
+      const cx = clamp(t.x, bx, bx+s), cy = clamp(t.y, by, by+s);
+      const ang = Math.atan2(cy - t.y, cx - t.x);
+      const nx = t.x + Math.cos(ang)*t.speed*TILE*dt;
+      const ny = t.y + Math.sin(ang)*t.speed*TILE*dt;
+      const blocker = buildingAtPx(B.buildings, nx, ny);
+      if(blocker && blocker !== t.target) t.target = blocker;
+      else { t.x = nx; t.y = ny; }
+    }
+  }
+  for(const b of B.buildings){
+    if(b.hp <= 0) continue;
+    const def = BUILDINGS[b.type];
+    if(!def.dmg) continue;
+    b.cd = (b.cd || 0) - dt;
+    if(b.cd > 0) continue;
+    const cx = (b.x + def.size/2)*TILE, cy = (b.y + def.size/2)*TILE;
+    const rangePx = def.range * TILE;
+    let best = null, bestD = Infinity;
+    for(const t of B.troops){
+      if(t.hp <= 0) continue;
+      const d = Math.hypot(t.x-cx, t.y-cy);
+      if(d <= rangePx && d < bestD){ bestD = d; best = t; }
+    }
+    if(best){
+      b.cd = 1 / def.rate;
+      B.projectiles.push({ x:cx, y:cy, target:best, dmg:def.dmg*Math.pow(1.2,b.level-1),
+        speed:340, kind:b.type });
+    }
+  }
+  for(let i = B.projectiles.length-1; i >= 0; i--){
+    const p = B.projectiles[i];
+    if(!p.target || p.target.hp <= 0){ B.projectiles.splice(i,1); continue; }
+    const dx = p.target.x - p.x, dy = p.target.y - p.y;
+    const d = Math.hypot(dx,dy);
+    if(d < 11){ damageTroop(p.target, p.dmg); B.projectiles.splice(i,1); }
+    else { p.x += dx/d * p.speed * dt; p.y += dy/d * p.speed * dt; }
+  }
+  B.troops = B.troops.filter(t => t.hp > 0);
+  document.getElementById('uiTimer').textContent = '⏱ ' + Math.ceil(B.time);
+  document.getElementById('uiLoot').textContent = `💰 ${B.lootGold} · 🧪 ${B.lootElixir}`;
+  if(B.buildings.every(b => b.hp <= 0)){ endBattle(); return; }
+  if(B.troops.length === 0 && armyCount() === 0){ endBattle(); return; }
+}
+
+function deployTroop(px, py){
+  const B = state.battle;
+  if(!B || B.over) return;
+  const type = B.deployType;
+  if(!type || state.army[type] <= 0) return;
+  const tx = Math.floor(px/TILE), ty = Math.floor(py/TILE);
+  if(tx<0||ty<0||tx>=GRID||ty>=GRID) return;
+  if(buildingAtPx(B.buildings, px, py)) return;
+  state.army[type]--;
+  const def = TROOPS[type];
+  B.troops.push({ type, x:px, y:py, hp:def.hp, maxHp:def.hp,
+    dps:def.dps, speed:def.speed, range:def.range, target:null, atkCd:0 });
+  if(state.army[type] <= 0){
+    for(const k of TROOP_KEYS){
+      if(state.army[k] > 0){ B.deployType = k; break; }
+    }
+  }
+  renderTroopBar();
+}
+
+function renderTroopBar(){
+  const el = document.getElementById('troopBar');
+  const B = state.battle;
+  if(!B){ el.innerHTML = ''; return; }
+  el.innerHTML = '';
+  for(const key of TROOP_KEYS){
+    const def = TROOPS[key];
+    const btn = document.createElement('button');
+    btn.className = 'tbtn' + (B.deployType === key ? ' active' : '');
+    btn.innerHTML = `<div class="tb-icon">${def.icon}</div>
+      <div class="tb-name">${def.name}</div>
+      <div class="tb-count">${state.army[key]}</div>`;
+    btn.disabled = state.army[key] <= 0;
+    btn.onclick = () => {
+      if(state.army[key] <= 0) return;
+      B.deployType = key; renderTroopBar();
+    };
+    el.appendChild(btn);
+  }
+}
+
+function renderBuildTab(){
+  const el = document.getElementById('tabBuild');
+  if(!el) return;
+  el.innerHTML = '';
+  const grid = document.createElement('div');
+  grid.className = 'shopgrid';
+  const order = ['goldmine','elixirpump','cannon','archertower','wall','barracks','armycamp'];
+  for(const key of order){
+    const def = BUILDINGS[key];
+    const btn = document.createElement('button');
+    btn.className = 'shopbtn';
+    btn.innerHTML = `<div class="sb-icon">${def.icon}</div>
+      <div class="sb-name">${def.name}</div>
+      <div class="sb-cost">${costText(def.cost)}</div>`;
+    btn.onclick = () => startPlacing(key);
+    grid.appendChild(btn);
+  }
+  el.appendChild(grid);
+}
+
+function renderAttackTab(){
+  const el = document.getElementById('tabAttack');
+  if(!el) return;
+  el.innerHTML = '';
+  const box = document.createElement('div');
+  box.className = 'attackbox';
+  box.innerHTML = `<h3>🎯 Tìm Đối Thủ</h3>
+    <p>Bạn đang có <b style="color:#ffd75e">${armyCount()} lính</b>.<br>
+       Tấn công để cướp vàng và tiên dược!</p>`;
+  const btn = document.createElement('button');
+  btn.className = 'bigbtn'; btn.textContent = '⚔️ TẤN CÔNG';
+  btn.onclick = startBattle;
+  box.appendChild(btn);
+  el.appendChild(box);
+}
+
+function syncModeUI(){
+  const inBattle = state.mode === 'battle';
+  document.getElementById('villagePanel').classList.toggle('hidden', inBattle);
+  document.getElementById('battlePanel').classList.toggle('hidden', !inBattle);
+  document.getElementById('battleHud').classList.toggle('hidden', !inBattle);
+  if(!inBattle){
+    renderBuildTab(); renderTrainTab(); renderAttackTab();
+  }
+  updateHeader();
+}
+
+function toast(msg){
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+}
+
+function getPos(e){
+  const r = canvas.getBoundingClientRect();
+  return { x:(e.clientX - r.left)*(W/r.width), y:(e.clientY - r.top)*(H/r.height) };
+}
+function onPointerMove(e){
+  const p = getPos(e);
+  const tx = Math.floor(p.x/TILE), ty = Math.floor(p.y/TILE);
+  if(tx<0||ty<0||tx>=GRID||ty>=GRID){ state.hover = null; return; }
+  state.hover = { tx, ty, px:p.x, py:p.y };
+}
+function onPointerDown(e){
+  e.preventDefault();
+  const p = getPos(e);
+  if(state.mode === 'battle'){ deployTroop(p.x, p.y); return; }
+  const tx = Math.floor(p.x/TILE), ty = Math.floor(p.y/TILE);
+  if(state.placing){ doPlace(tx, ty); return; }
+  const b = buildingAtGrid(state.buildings, tx, ty);
+  if(b) showInfoCard(b); else hideInfoCard();
+}
+
+function init(){
+  canvas = document.getElementById('cv');
+  ctx = canvas.getContext('2d');
+  newGame();
+  syncModeUI();
+  updateHeader();
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.onclick = () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      const name = tab.dataset.tab;
+      document.getElementById('tabBuild').classList.toggle('hidden', name !== 'build');
+      document.getElementById('tabTrain').classList.toggle('hidden', name !== 'train');
+      document.getElementById('tabAttack').classList.toggle('hidden', name !== 'attack');
+      if(name === 'train') renderTrainTab();
+      if(name === 'attack') renderAttackTab();
+    };
+  });
+  document.getElementById('btnUpgrade').onclick = doUpgrade;
+  document.getElementById('btnSell').onclick = doSell;
+  document.getElementById('btnEnd').onclick = endBattle;
+  document.getElementById('resClose').onclick = closeResult;
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointerleave', () => { state.hover = null; });
+  canvas.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if(state.placing){ state.placing = null; toast('Đã hủy xây dựng'); }
+  });
+  window.addEventListener('keydown', e => {
+    if(e.key === 'Escape'){
+      if(state.placing){ state.placing = null; toast('Đã hủy xây dựng'); }
+      else hideInfoCard();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState === 'hidden') saveGame();
+  });
+  window.addEventListener('beforeunload', saveGame);
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+}
+init();
+if('serviceWorker' in navigator){
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+  });
+}
+</script>
+</body></
+html
